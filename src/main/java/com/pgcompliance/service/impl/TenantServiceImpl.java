@@ -35,6 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
@@ -129,7 +130,8 @@ public class TenantServiceImpl implements TenantService {
                                         existingTenant.getTenantId());
 
                         Room previousRoom = previousRoomId == null
-                                        ? null : lockedRoom(lockedRooms, previousRoomId);
+                                        ? null
+                                        : lockedRoom(lockedRooms, previousRoomId);
 
                         existingTenant.setName(
                                         normalizedName);
@@ -228,31 +230,19 @@ public class TenantServiceImpl implements TenantService {
         @Transactional(readOnly = true)
         public List<TenantResponseDto> getAllTenants() {
 
-                /*
-                 * Super Admin can see tenants
-                 * from every building.
-                 */
+                // Super Admin can see tenants from every building.
                 if (buildingAccessService.isSuperAdmin()) {
-
-                        return tenantRepository
-                                        .findAll()
+                        return tenantRepository.findAll()
                                         .stream()
                                         .map(this::mapToResponse)
                                         .toList();
                 }
 
-                /*
-                 * BUILDING_ADMIN and SUPERVISOR
-                 * can see only tenants belonging
-                 * to their assigned building.
-                 */
-                Long buildingId = buildingAccessService.getAccessibleBuildingId();
-
-                buildingAccessService.validateReadAccess(
-                                buildingId);
+                // Staff can see tenants from all assigned buildings.
+                Set<Long> buildingIds = buildingAccessService.getAccessibleBuildingIds();
 
                 return tenantRepository
-                                .findByRoomBuildingBuildingId(buildingId)
+                                .findByRoomBuildingBuildingIdIn(buildingIds)
                                 .stream()
                                 .map(this::mapToResponse)
                                 .toList();
@@ -562,10 +552,13 @@ public class TenantServiceImpl implements TenantService {
         // deadlocks during simultaneous transfers in opposite directions.
         private List<Room> lockRoomsInIdOrder(Long sourceId, Long destinationId) {
                 java.util.TreeSet<Long> ids = new java.util.TreeSet<>();
-                if (sourceId != null) ids.add(sourceId);
-                if (destinationId != null) ids.add(destinationId);
+                if (sourceId != null)
+                        ids.add(sourceId);
+                if (destinationId != null)
+                        ids.add(destinationId);
                 List<Room> locked = new java.util.ArrayList<>();
-                for (Long id : ids) locked.add(findRoom(id));
+                for (Long id : ids)
+                        locked.add(findRoom(id));
                 return locked;
         }
 

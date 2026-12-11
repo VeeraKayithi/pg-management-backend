@@ -1,11 +1,15 @@
+
 package com.pgcompliance.dto;
 
 import com.pgcompliance.constant.UserRole;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.Getter;
 import lombok.Setter;
+
+import java.util.Set;
 
 @Getter
 @Setter
@@ -30,6 +34,6 @@ public class StaffAccountRequestDto {
     @NotNull(message = "Role is required")
     private UserRole role;
 
-    @NotNull(message = "Building is required")
-    private Long buildingId;
+    @NotEmpty(message = "At least one building must be selected")
+    private Set<Long> buildingIds;
 }

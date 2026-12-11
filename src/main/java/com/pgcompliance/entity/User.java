@@ -1,8 +1,12 @@
+
 package com.pgcompliance.entity;
 
 import com.pgcompliance.constant.UserRole;
 import jakarta.persistence.*;
 import lombok.*;
+
+import java.util.HashSet;
+import java.util.Set;
 
 @Entity
 @Table(name = "users")
@@ -36,9 +40,14 @@ public class User {
     @Column(nullable = false)
     private Boolean passwordChangeRequired;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "building_id")
-    private Building building;
+    @ManyToMany(fetch = FetchType.LAZY)
+    @JoinTable(
+        name = "user_buildings",
+        joinColumns = @JoinColumn(name = "user_id"),
+        inverseJoinColumns = @JoinColumn(name = "building_id")
+    )
+    @Builder.Default
+    private Set<Building> buildings = new HashSet<>();
 
     @OneToOne
     @JoinColumn(name = "tenant_id", unique = true)

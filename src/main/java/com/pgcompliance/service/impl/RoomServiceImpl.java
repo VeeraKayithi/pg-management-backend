@@ -18,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
@@ -76,11 +77,8 @@ public class RoomServiceImpl implements RoomService {
         @Transactional(readOnly = true)
         public List<RoomResponseDto> getAllRooms() {
 
-                /*
-                 * Super Admin can see rooms from all buildings.
-                 */
+                // Super Admin can see rooms from all current and future buildings.
                 if (buildingAccessService.isSuperAdmin()) {
-
                         return roomRepository
                                         .findAllByOrderByBuildingBuildingIdAscRoomNumberAsc()
                                         .stream()
@@ -88,20 +86,16 @@ public class RoomServiceImpl implements RoomService {
                                         .toList();
                 }
 
-                /*
-                 * BUILDING_ADMIN and SUPERVISOR receive
-                 * rooms only from their assigned building.
-                 */
-                Long buildingId = buildingAccessService.getAccessibleBuildingId();
-
-                buildingAccessService.validateReadAccess(buildingId);
+                // Staff can see rooms from all assigned buildings.
+                Set<Long> buildingIds = buildingAccessService.getAccessibleBuildingIds();
 
                 return roomRepository
-                                .findByBuildingBuildingId(buildingId)
+                                .findByBuildingBuildingIdIn(buildingIds)
                                 .stream()
                                 .sorted(
                                                 Comparator.comparing(
-                                                                Room::getRoomNumber))
+                                                                (Room room) -> room.getBuilding().getBuildingId())
+                                                                .thenComparing(Room::getRoomNumber))
                                 .map(this::mapToResponse)
                                 .toList();
         }

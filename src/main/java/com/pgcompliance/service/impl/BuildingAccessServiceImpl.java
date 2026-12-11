@@ -1,3 +1,4 @@
+
 package com.pgcompliance.service.impl;
 
 import com.pgcompliance.constant.UserRole;
@@ -6,9 +7,14 @@ import com.pgcompliance.repository.UserRepository;
 import com.pgcompliance.service.BuildingAccessService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -22,8 +28,9 @@ public class BuildingAccessServiceImpl
 
     Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
 
-    if (authentication == null ||
-        !authentication.isAuthenticated()) {
+    if (authentication == null
+        || !authentication.isAuthenticated()
+        || authentication instanceof AnonymousAuthenticationToken) {
 
       throw new AccessDeniedException(
           "User is not authenticated");
@@ -38,27 +45,82 @@ public class BuildingAccessServiceImpl
 
   @Override
   public boolean isSuperAdmin() {
+
     return getCurrentUser().getRole() == UserRole.ADMIN;
   }
 
+  /**
+   * Returns all building IDs assigned to the current staff user.
+   *
+   * Super Admin is not restricted by assignments.
+   * For Super Admin, this method returns an empty set.
+   */
   @Override
-  public Long getAccessibleBuildingId() {
+  @Transactional(readOnly = true)
+  public Set<Long> getAccessibleBuildingIds() {
 
     User user = getCurrentUser();
 
     if (user.getRole() == UserRole.ADMIN) {
-      return null;
+      return Set.of();
     }
 
-    if (user.getBuilding() == null) {
+    if (user.getRole() != UserRole.BUILDING_ADMIN
+        && user.getRole() != UserRole.SUPERVISOR) {
+
       throw new AccessDeniedException(
-          "No building is assigned to this account");
+          "You do not have permission to access building data");
     }
 
-    return user.getBuilding().getBuildingId();
+    Set<Long> buildingIds = user.getBuildings()
+        .stream()
+        .map(building -> building.getBuildingId())
+        .collect(Collectors.toSet());
+
+    if (buildingIds.isEmpty()) {
+
+      throw new AccessDeniedException(
+          "No buildings are assigned to this account");
+    }
+
+    return buildingIds;
   }
 
+  /**
+   * Checks whether the current user can access a building.
+   */
   @Override
+  @Transactional(readOnly = true)
+  public boolean hasBuildingAccess(Long buildingId) {
+
+    if (buildingId == null) {
+      return false;
+    }
+
+    User user = getCurrentUser();
+
+    if (user.getRole() == UserRole.ADMIN) {
+      return true;
+    }
+
+    if (user.getRole() != UserRole.BUILDING_ADMIN
+        && user.getRole() != UserRole.SUPERVISOR) {
+      return false;
+    }
+
+    return user.getBuildings()
+        .stream()
+        .anyMatch(building -> building.getBuildingId().equals(buildingId));
+  }
+
+  /**
+   * Read access:
+   * ADMIN -> All buildings
+   * BUILDING_ADMIN -> Assigned buildings
+   * SUPERVISOR -> Assigned buildings
+   */
+  @Override
+  @Transactional(readOnly = true)
   public void validateReadAccess(Long buildingId) {
 
     User user = getCurrentUser();
@@ -67,8 +129,8 @@ public class BuildingAccessServiceImpl
       return;
     }
 
-    if (user.getRole() != UserRole.BUILDING_ADMIN &&
-        user.getRole() != UserRole.SUPERVISOR) {
+    if (user.getRole() != UserRole.BUILDING_ADMIN
+        && user.getRole() != UserRole.SUPERVISOR) {
 
       throw new AccessDeniedException(
           "You do not have permission to access building data");
@@ -77,18 +139,29 @@ public class BuildingAccessServiceImpl
     validateAssignedBuilding(user, buildingId);
   }
 
+  /**
+   * Only Super Admin can perform Super Admin operations.
+   */
   @Override
   public void validateSuperAdminAccess() {
 
     User user = getCurrentUser();
 
     if (user.getRole() != UserRole.ADMIN) {
+
       throw new AccessDeniedException(
           "Only Super Admin can perform this operation");
     }
   }
 
+  /**
+   * Write access:
+   * ADMIN -> All buildings
+   * BUILDING_ADMIN -> Assigned buildings
+   * SUPERVISOR -> No write access
+   */
   @Override
+  @Transactional(readOnly = true)
   public void validateWriteAccess(Long buildingId) {
 
     User user = getCurrentUser();
@@ -110,14 +183,17 @@ public class BuildingAccessServiceImpl
       User user,
       Long buildingId) {
 
-    if (user.getBuilding() == null) {
+    if (buildingId == null) {
+
       throw new AccessDeniedException(
-          "No building is assigned to this account");
+          "Building ID is required");
     }
 
-    Long assignedBuildingId = user.getBuilding().getBuildingId();
+    boolean assigned = user.getBuildings()
+        .stream()
+        .anyMatch(building -> building.getBuildingId().equals(buildingId));
 
-    if (!assignedBuildingId.equals(buildingId)) {
+    if (!assigned) {
 
       throw new AccessDeniedException(
           "You do not have access to this building");

@@ -46,9 +46,7 @@ public class BuildingServiceImpl implements BuildingService {
   @Override
   public List<BuildingResponseDto> getAllBuildings() {
 
-    /*
-     * Super Admin can see every building.
-     */
+    // Super Admin can see all current and future buildings.
     if (buildingAccessService.isSuperAdmin()) {
 
       return buildingRepository.findAll()
@@ -57,44 +55,26 @@ public class BuildingServiceImpl implements BuildingService {
           .toList();
     }
 
-    /*
-     * BUILDING_ADMIN and SUPERVISOR should only receive
-     * their assigned building.
-     */
-    Long buildingId = buildingAccessService.getAccessibleBuildingId();
+    // Staff can see all buildings assigned to their account.
+    List<Long> buildingIds = buildingAccessService
+        .getAccessibleBuildingIds()
+        .stream()
+        .sorted()
+        .toList();
 
-    /*
-     * Also confirms that this role is actually allowed
-     * to read building data.
-     */
-    buildingAccessService.validateReadAccess(buildingId);
-
-    Building building = buildingRepository.findById(buildingId)
-        .orElseThrow(() -> new ResourceNotFoundException(
-            "Assigned building not found with id: "
-                + buildingId));
-
-    return List.of(mapToResponse(building));
+    return buildingRepository.findAllById(buildingIds)
+        .stream()
+        .map(this::mapToResponse)
+        .toList();
   }
 
   @Override
   public BuildingResponseDto getBuildingById(Long id) {
-
-    /*
-     * ADMIN
-     * -> any building
-     *
-     * BUILDING_ADMIN
-     * -> assigned building only
-     *
-     * SUPERVISOR
-     * -> assigned building only
-     */
-    buildingAccessService.validateReadAccess(id);
-
     Building building = buildingRepository.findById(id)
         .orElseThrow(() -> new ResourceNotFoundException(
             "Building not found with id: " + id));
+
+    buildingAccessService.validateReadAccess(id);
 
     return mapToResponse(building);
   }
