@@ -3,6 +3,8 @@ package com.pgcompliance.dto;
 import lombok.Builder;
 import lombok.Getter;
 
+import java.util.List;
+
 @Getter
 @Builder
 public class StaffAccountResponseDto {
@@ -15,7 +17,7 @@ public class StaffAccountResponseDto {
 
   private Boolean active;
 
-  private Long buildingId;
+  private List<Long> buildingIds;
 
-  private String buildingName;
+  private List<String> buildingNames;
 }

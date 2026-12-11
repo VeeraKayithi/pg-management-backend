@@ -1,3 +1,4 @@
+
 package com.pgcompliance.service.impl;
 
 import com.pgcompliance.constant.TenantStatus;
@@ -20,12 +21,13 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
+import com.pgcompliance.dto.UpdateStaffAccountRequestDto;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
-
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -59,29 +61,19 @@ public class UserServiceImpl implements UserService {
 
                 String normalizedUsername = normalizeUsername(request.getUsername());
 
-                validateUsernameAvailability(
-                                normalizedUsername);
+                validateUsernameAvailability(normalizedUsername);
 
                 User user = User.builder()
                                 .username(normalizedUsername)
 
                                 /*
-                                 * The Admin no longer enters a temporary
-                                 * password.
-                                 *
-                                 * A random value is encoded and stored as an
-                                 * unusable placeholder until the Tenant opens
-                                 * the activation link and creates a private
-                                 * password.
+                                 * A random encoded placeholder password is stored
+                                 * until the tenant activates their account.
                                  */
                                 .password(generateUnusablePassword())
 
                                 .role(UserRole.TENANT)
 
-                                /*
-                                 * The Tenant cannot log in until email
-                                 * activation is completed.
-                                 */
                                 .active(false)
 
                                 .emailVerified(false)
@@ -95,9 +87,8 @@ public class UserServiceImpl implements UserService {
                 User savedUser = userRepository.saveAndFlush(user);
 
                 /*
-                 * Generates a secure activation token, stores its
-                 * hash, and sends the activation link to the email
-                 * address stored on the linked Tenant.
+                 * Generates a secure activation token, stores its hash,
+                 * and sends the activation link to the tenant's email.
                  */
                 accountActivationService.createAndSendActivation(
                                 savedUser.getUsername());
@@ -151,8 +142,7 @@ public class UserServiceImpl implements UserService {
                                         "Username must contain between 4 and 100 characters");
                 }
 
-                if (userRepository.existsByUsername(
-                                username)) {
+                if (userRepository.existsByUsernameIgnoreCase(username)) {
 
                         throw new IllegalStateException(
                                         "Username already exists");
@@ -169,24 +159,14 @@ public class UserServiceImpl implements UserService {
                                         "Username is required");
                 }
 
-                return username
-                                .trim()
-                                .toLowerCase();
+                return username.trim();
         }
 
         private String generateUnusablePassword() {
 
-                /*
-                 * UUID creates an unpredictable placeholder.
-                 *
-                 * BCrypt encodes it before storage. The raw value
-                 * is never returned, displayed, emailed, or sent
-                 * to the Tenant.
-                 */
                 String randomPlaceholder = UUID.randomUUID().toString();
 
-                return passwordEncoder.encode(
-                                randomPlaceholder);
+                return passwordEncoder.encode(randomPlaceholder);
         }
 
         private String maskEmail(
@@ -243,13 +223,16 @@ public class UserServiceImpl implements UserService {
                                         "Password must contain at least 8 characters");
                 }
 
-                if (password
-                                .getBytes(StandardCharsets.UTF_8).length > 72) {
+                if (password.getBytes(StandardCharsets.UTF_8).length > 72) {
 
                         throw new IllegalStateException(
                                         "Password is too long");
                 }
         }
+
+        // =========================================================
+        // CREATE STAFF ACCOUNT - MULTIPLE BUILDING ASSIGNMENT
+        // =========================================================
 
         @Override
         @Transactional
@@ -262,34 +245,36 @@ public class UserServiceImpl implements UserService {
 
                 String normalizedUsername = normalizeUsername(request.getUsername());
 
-                validateUsernameAvailability(
-                                normalizedUsername);
+                validateUsernameAvailability(normalizedUsername);
 
-                validateStaffPassword(
-                                request.getPassword());
+                validateStaffPassword(request.getPassword());
 
-                Building building = buildingRepository
-                                .findById(request.getBuildingId())
-                                .orElseThrow(() -> new ResourceNotFoundException(
-                                                "Building not found with id: "
-                                                                + request.getBuildingId()));
+                Set<Long> buildingIds = request.getBuildingIds();
+
+                if (buildingIds == null || buildingIds.isEmpty()) {
+
+                        throw new IllegalStateException(
+                                        "At least one building must be selected");
+                }
+
+                List<Building> buildingList = buildingRepository.findAllById(buildingIds);
+
+                if (buildingList.size() != buildingIds.size()) {
+
+                        throw new ResourceNotFoundException(
+                                        "One or more selected buildings were not found");
+                }
+
+                Set<Building> buildings = new HashSet<>(buildingList);
 
                 User user = User.builder()
                                 .username(normalizedUsername)
-                                .password(
-                                                passwordEncoder.encode(
-                                                                request.getPassword()))
+                                .password(passwordEncoder.encode(request.getPassword()))
                                 .role(request.getRole())
                                 .active(true)
-
-                                /*
-                                 * Staff accounts do not use the
-                                 * Tenant email-activation workflow.
-                                 */
                                 .emailVerified(true)
                                 .passwordChangeRequired(false)
-
-                                .building(building)
+                                .buildings(buildings)
                                 .tenant(null)
                                 .build();
 
@@ -297,6 +282,10 @@ public class UserServiceImpl implements UserService {
 
                 return mapToStaffAccountResponse(savedUser);
         }
+
+        // =========================================================
+        // GET STAFF ACCOUNTS
+        // =========================================================
 
         @Override
         @Transactional(readOnly = true)
@@ -311,17 +300,83 @@ public class UserServiceImpl implements UserService {
                                                                 UserRole.SUPERVISOR))
                                 .stream()
                                 .sorted(
-                                                Comparator
-                                                                .comparing(
-                                                                                (User user) -> user.getBuilding()
-                                                                                                .getBuildingName(),
-                                                                                String.CASE_INSENSITIVE_ORDER)
+                                                Comparator.comparing(
+                                                                (User user) -> user.getBuildings()
+                                                                                .stream()
+                                                                                .map(Building::getBuildingName)
+                                                                                .filter(name -> name != null)
+                                                                                .min(String.CASE_INSENSITIVE_ORDER)
+                                                                                .orElse(""),
+                                                                String.CASE_INSENSITIVE_ORDER)
                                                                 .thenComparing(
                                                                                 User::getUsername,
                                                                                 String.CASE_INSENSITIVE_ORDER))
                                 .map(this::mapToStaffAccountResponse)
                                 .toList();
         }
+
+        // =========================================================
+        // UPDATE STAFF ACCOUNT DETAILS
+        // =========================================================
+
+        @Override
+        @Transactional
+        public StaffAccountResponseDto updateStaffAccount(
+                        Long userId,
+                        UpdateStaffAccountRequestDto request) {
+
+                // Only Super Admin can edit staff accounts
+                buildingAccessService.validateSuperAdminAccess();
+
+                User user = userRepository.findById(userId)
+                                .orElseThrow(() -> new ResourceNotFoundException(
+                                                "User not found with id: " + userId));
+
+                // Prevent editing tenant or other account types
+                validateStaffRole(user.getRole());
+
+                // Validate and preserve username capitalization
+                String username = normalizeUsername(request.getUsername());
+
+                if (userRepository.existsByUsernameIgnoreCase(username)
+                                && !user.getUsername().equalsIgnoreCase(username)) {
+
+                        throw new IllegalStateException(
+                                        "Username already exists");
+                }
+
+                // Validate the new staff role
+                validateStaffRole(request.getRole());
+
+                // Validate building selection
+                Set<Long> buildingIds = request.getBuildingIds();
+
+                if (buildingIds == null || buildingIds.isEmpty()) {
+                        throw new IllegalStateException(
+                                        "At least one building must be selected");
+                }
+
+                List<Building> buildingList = buildingRepository.findAllById(buildingIds);
+
+                if (buildingList.size() != buildingIds.size()) {
+                        throw new ResourceNotFoundException(
+                                        "One or more selected buildings were not found");
+                }
+
+                // Update editable fields
+                user.setUsername(username);
+                user.setRole(request.getRole());
+                user.setBuildings(new HashSet<>(buildingList));
+
+                // Password and active status remain unchanged
+                User savedUser = userRepository.saveAndFlush(user);
+
+                return mapToStaffAccountResponse(savedUser);
+        }
+
+        // =========================================================
+        // UPDATE STAFF ACCOUNT STATUS
+        // =========================================================
 
         @Override
         @Transactional
@@ -334,8 +389,7 @@ public class UserServiceImpl implements UserService {
                 User user = userRepository
                                 .findById(userId)
                                 .orElseThrow(() -> new ResourceNotFoundException(
-                                                "User not found with id: "
-                                                                + userId));
+                                                "User not found with id: " + userId));
 
                 validateStaffRole(user.getRole());
 
@@ -346,24 +400,37 @@ public class UserServiceImpl implements UserService {
                 return mapToStaffAccountResponse(savedUser);
         }
 
+        // =========================================================
+        // MAP STAFF RESPONSE WITH MULTIPLE BUILDINGS
+        // =========================================================
+
         private StaffAccountResponseDto mapToStaffAccountResponse(
                         User user) {
 
-                Building building = user.getBuilding();
+                List<Building> buildings = user.getBuildings()
+                                .stream()
+                                .sorted(
+                                                Comparator.comparing(
+                                                                Building::getBuildingName,
+                                                                Comparator.nullsLast(
+                                                                                String.CASE_INSENSITIVE_ORDER)))
+                                .toList();
+
+                List<Long> buildingIds = buildings.stream()
+                                .map(Building::getBuildingId)
+                                .toList();
+
+                List<String> buildingNames = buildings.stream()
+                                .map(Building::getBuildingName)
+                                .toList();
 
                 return StaffAccountResponseDto.builder()
                                 .userId(user.getUserId())
                                 .username(user.getUsername())
                                 .role(user.getRole().name())
                                 .active(user.getActive())
-                                .buildingId(
-                                                building != null
-                                                                ? building.getBuildingId()
-                                                                : null)
-                                .buildingName(
-                                                building != null
-                                                                ? building.getBuildingName()
-                                                                : null)
+                                .buildingIds(buildingIds)
+                                .buildingNames(buildingNames)
                                 .build();
         }
 }

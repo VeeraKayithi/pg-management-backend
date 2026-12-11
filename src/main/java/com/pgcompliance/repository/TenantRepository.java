@@ -10,6 +10,7 @@ import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 public interface TenantRepository extends JpaRepository<Tenant, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
@@ -30,4 +31,5 @@ public interface TenantRepository extends JpaRepository<Tenant, Long> {
     boolean existsByEmail(String email);
     boolean existsByEmailAndTenantIdNot(String email, Long tenantId);
     List<Tenant> findByRoomBuildingBuildingId(Long buildingId);
+    List<Tenant> findByRoomBuildingBuildingIdIn(Set<Long> buildingIds);
 }
