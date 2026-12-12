@@ -33,3 +33,7 @@ build/
 .vscode/
 
 .env
+.env.*
+!.env.example
+target/
+backend-build.log
